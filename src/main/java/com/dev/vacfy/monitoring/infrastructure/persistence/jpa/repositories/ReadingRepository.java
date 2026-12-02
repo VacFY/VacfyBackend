@@ -16,6 +16,9 @@ public interface ReadingRepository extends JpaRepository<Reading, Long> {
 
     Optional<Reading> findFirstByContenedorOrderByReceivedAtDesc(String contenedor);
 
+    /** Para VacTy Intelligence: lecturas en orden cronológico (incidentes e informes). */
+    List<Reading> findTop5000ByContenedorAndReceivedAtBetweenOrderByReceivedAtAsc(String contenedor, Instant from, Instant to);
+
     @Query("select distinct r.contenedor from Reading r where r.receivedAt >= :since")
     List<String> findContenedoresSince(@Param("since") Instant since);
 }

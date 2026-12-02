@@ -1,6 +1,7 @@
 package com.dev.vacfy.monitoring.application.internal.commandservices;
 
 import com.dev.vacfy.monitoring.application.internal.queryservices.ContainerLimitsService;
+import com.dev.vacfy.monitoring.application.internal.outboundservices.MonitoringEventPublisher;
 import com.dev.vacfy.monitoring.application.internal.queryservices.LiveTelemetryStore;
 import com.dev.vacfy.monitoring.domain.model.aggregates.Alert;
 import com.dev.vacfy.monitoring.domain.model.aggregates.ContainerProfile;
@@ -12,6 +13,7 @@ import com.dev.vacfy.monitoring.domain.model.commands.CreateVaccineProfileComman
 import com.dev.vacfy.monitoring.domain.model.commands.ProcessTelemetryCommand;
 import com.dev.vacfy.monitoring.domain.model.valueobjects.AlertEvent;
 import com.dev.vacfy.monitoring.domain.model.valueobjects.AlertStatus;
+import com.dev.vacfy.monitoring.domain.model.valueobjects.AlertType;
 import com.dev.vacfy.monitoring.domain.model.valueobjects.TemperatureLimits;
 import com.dev.vacfy.monitoring.domain.services.AlertRuleEngine;
 import com.dev.vacfy.monitoring.domain.services.ContainerMonitorState;
@@ -57,6 +59,7 @@ public class MonitoringCommandServiceImpl implements MonitoringCommandService {
     private final AlertBroadcaster alertBroadcaster;
     private final ContainerLimitsService containerLimitsService;
     private final LiveTelemetryStore liveTelemetryStore;
+    private final MonitoringEventPublisher eventPublisher;
     private final Clock clock = Clock.systemUTC();
     private final Map<String, MonitorEntry> entries = new ConcurrentHashMap<>();
 
@@ -70,6 +73,7 @@ public class MonitoringCommandServiceImpl implements MonitoringCommandService {
                                         AlertBroadcaster alertBroadcaster,
                                         ContainerLimitsService containerLimitsService,
                                         LiveTelemetryStore liveTelemetryStore,
+                                        MonitoringEventPublisher eventPublisher,
                                         @Value("${vacty.readings.persist-every-seconds:30}") long persistEverySeconds) {
         this.engine = engine;
         this.readingRepository = readingRepository;
@@ -79,6 +83,7 @@ public class MonitoringCommandServiceImpl implements MonitoringCommandService {
         this.alertBroadcaster = alertBroadcaster;
         this.containerLimitsService = containerLimitsService;
         this.liveTelemetryStore = liveTelemetryStore;
+        this.eventPublisher = eventPublisher;
         this.persistEvery = Duration.ofSeconds(Math.max(0, persistEverySeconds));
     }
 
@@ -107,11 +112,12 @@ public class MonitoringCommandServiceImpl implements MonitoringCommandService {
         Instant now = clock.instant();
         MonitorEntry entry = entry(contenedor);
 
+        boolean valid;
         synchronized (entry) {
             TemperatureLimits limits = containerLimitsService.get(contenedor);
             List<AlertEvent> events = engine.evaluate(entry.state, command.temperatura(), command.humedad(), now, limits);
 
-            boolean valid = isValid(command.temperatura(), command.humedad());
+            valid = isValid(command.temperatura(), command.humedad());
             liveTelemetryStore.record(contenedor, command.temperatura(), command.humedad(), valid, now);
             if (valid && shouldPersist(entry, now, events)) {
                 readingRepository.save(new Reading(contenedor, command.temperatura(), command.humedad(), now));
@@ -123,6 +129,10 @@ public class MonitoringCommandServiceImpl implements MonitoringCommandService {
             for (AlertEvent event : events) {
                 apply(contenedor, event, now);
             }
+        }
+        // Fuera del bloqueo: VacTy Intelligence calcula el pronóstico con cada lectura válida
+        if (valid) {
+            eventPublisher.telemetryAccepted(contenedor, command.temperatura(), command.humedad(), now);
         }
     }
 
@@ -191,7 +201,7 @@ public class MonitoringCommandServiceImpl implements MonitoringCommandService {
             try {
                 // Tras un reinicio, recupera las alertas que siguen abiertas en la base de datos
                 state.restoreOpenAlerts(alertRepository.findByContenedorAndStatusIn(key, AlertStatus.OPEN)
-                        .stream().map(Alert::getType).filter(type -> !type.isLotRule()).toList());
+                        .stream().map(Alert::getType).filter(AlertType::isEngineRule).toList());
             } catch (Exception e) {
                 LOGGER.warn("No se pudieron recuperar las alertas abiertas de {}", key, e);
             }
@@ -214,7 +224,7 @@ public class MonitoringCommandServiceImpl implements MonitoringCommandService {
 
     private void trackOpenAlerts(String contenedor, double temperature) {
         for (Alert alert : alertRepository.findByContenedorAndStatusIn(contenedor, AlertStatus.OPEN)) {
-            if (alert.getType().isLotRule()) continue; // las de vencimiento no registran temperatura
+            if (!alert.getType().isEngineRule()) continue; // vencimientos y avisos preventivos no registran temperatura
             Double min = alert.getMinValue();
             Double max = alert.getMaxValue();
             alert.track(temperature);

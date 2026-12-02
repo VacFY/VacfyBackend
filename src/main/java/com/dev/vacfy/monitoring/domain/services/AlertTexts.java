@@ -59,6 +59,7 @@ public final class AlertTexts {
             case INVALID_READING -> "Sensor con fallas en termo " + contenedor;
             case LOT_EXPIRING -> "Lote por vencer en termo " + contenedor;
             case LOT_EXPIRED -> "Lote vencido en termo " + contenedor;
+            case RISK_FORECAST -> "Riesgo de salida de rango en termo " + contenedor;
         };
     }
 }
