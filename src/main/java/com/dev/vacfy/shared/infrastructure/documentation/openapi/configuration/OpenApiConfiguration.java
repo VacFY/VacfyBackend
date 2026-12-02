@@ -87,6 +87,12 @@ public class OpenApiConfiguration {
             new Tag().name("Lots").description("Lotes de vacunas en cada termo: leer el código de la caja, registrar, consultar y cerrar"),
             new Tag().name("Vaccines").description("Catálogo de vacunas: para qué sirve cada una y en qué rango se conserva"),
             new Tag().name("Readings").description("Historial de temperatura y humedad"),
+            new Tag().name("Jornadas").description("Jornadas de vacunación: un termo, un establecimiento y las dosis aplicadas"),
+            new Tag().name("Intelligence · Predict").description("Pronóstico térmico (código, sin IA) y explicación con IA bajo demanda"),
+            new Tag().name("Intelligence · Incidents").description("Investigación de excursiones térmicas: hechos, preguntas, hipótesis y revisión"),
+            new Tag().name("Intelligence · Reports").description("Informes técnicos de jornada o periodo, con versiones y aprobación"),
+            new Tag().name("Intelligence · Protocols").description("Protocolos y procedimientos versionados (fuentes de la IA)"),
+            new Tag().name("Intelligence").description("Estado de la IA"),
             new Tag().name("Vaccine profiles").description("Perfiles de rango (versión anterior del catálogo) y perfil asignado a cada termo"),
             new Tag().name("Profile").description("Datos del usuario con sesión"),
             new Tag().name("Device").description("Dispositivo del usuario"));

@@ -1,0 +1,113 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "hipotesis",
+    "contradicciones",
+    "desconocidos",
+    "cronologia",
+    "fuentes"
+  ],
+  "properties": {
+    "hipotesis": {
+      "type": "array",
+      "description": "Hipótesis no confirmadas, cada una apoyada en evidencias del expediente.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "enunciado",
+          "evidencias",
+          "contradicen",
+          "confianza"
+        ],
+        "properties": {
+          "enunciado": {
+            "type": "string",
+            "description": "Posible explicación, redactada como hipótesis (\"podría\", \"es compatible con\")."
+          },
+          "evidencias": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Códigos de evidencia que la apoyan (E1, E2…)."
+          },
+          "contradicen": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Códigos de evidencia que la contradicen."
+          },
+          "confianza": {
+            "type": "string",
+            "enum": [
+              "BAJA",
+              "MEDIA"
+            ]
+          }
+        }
+      }
+    },
+    "contradicciones": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "descripcion",
+          "evidencias"
+        ],
+        "properties": {
+          "descripcion": {
+            "type": "string"
+          },
+          "evidencias": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "desconocidos": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Información que falta para entender el incidente."
+    },
+    "cronologia": {
+      "type": "array",
+      "description": "Reconstrucción preliminar, en orden, de lo que se sabe.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "hecho",
+          "evidencias"
+        ],
+        "properties": {
+          "hecho": {
+            "type": "string"
+          },
+          "evidencias": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "fuentes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Ids de fragmentos de protocolo usados (F12…)."
+    }
+  }
+}

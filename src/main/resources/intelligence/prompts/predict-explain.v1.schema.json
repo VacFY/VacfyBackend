@@ -1,0 +1,20 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["resumen", "pasos", "requiereSupervisor"],
+  "properties": {
+    "resumen": {
+      "type": "string",
+      "description": "Explicación breve del pronóstico en español sencillo (máximo 80 palabras)."
+    },
+    "pasos": {
+      "type": "array",
+      "description": "De 1 a 5 acciones preventivas concretas.",
+      "items": { "type": "string" }
+    },
+    "requiereSupervisor": {
+      "type": "boolean",
+      "description": "true si conviene avisar al responsable de cadena de frío."
+    }
+  }
+}

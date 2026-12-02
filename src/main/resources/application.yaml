@@ -112,6 +112,49 @@ vacty:
     # Revisión diaria de vencimientos (hora de vacty.timezone)
     expiry-check-cron: "0 0 6 * * *"
 
+  # --- VacTy Intelligence: IA generativa (AI Gateway). La clave es un secreto del servidor ---
+  ai:
+    # anthropic = Claude | none = sin IA (todo funciona con plantillas)
+    provider: ${AI_PROVIDER:anthropic}
+    api-key: ${AI_API_KEY:}
+    model: ${AI_MODEL:claude-opus-5-5}
+    timeout-seconds: ${AI_TIMEOUT_SECONDS:40}
+    max-retries: ${AI_MAX_RETRIES:1}
+    max-requests-per-user-hour: ${AI_MAX_REQUESTS_PER_USER_HOUR:30}
+    # Si el modelo declina una solicitud, el proveedor responde con su modelo de respaldo
+    refusal-fallback: ${AI_REFUSAL_FALLBACK:true}
+    # Tope de gasto por mes calendario (UTC), estimado con los tokens auditados. 0 = sin tope.
+    # Al alcanzarlo, la IA se apaga hasta el mes siguiente y todo sigue con plantillas
+    monthly-budget-usd: ${AI_MONTHLY_BUDGET_USD:0}
+    # Precios del modelo configurado (US$ por millón de tokens). Por defecto, Claude Opus 5.5
+    price-input-per-mtok: ${AI_PRICE_INPUT_PER_MTOK:4.0}
+    price-output-per-mtok: ${AI_PRICE_OUTPUT_PER_MTOK:20.0}
+
+  # --- VacTy Intelligence: reglas determinísticas ---
+  intelligence:
+    predict:
+      # Mismos valores que la app móvil (predecir.ts)
+      window-minutes: 15
+      min-points: 6
+      min-span-seconds: 120
+      change-threshold: 0.12
+      min-slope: 0.04
+      fast-cross-minutes: 10
+      medium-cross-minutes: 25
+      # Lecturas que se guardan en memoria para el pronóstico (resolución completa del sensor)
+      retention-minutes: 20
+      # Aviso RISK_FORECAST: se abre tras N pronósticos ALTO seguidos y se cierra tras N en BAJO o sin datos
+      advisory-open-after: 3
+      advisory-close-after: 3
+    incident:
+      # Máximo de preguntas por investigación
+      max-questions: 8
+      # Lecturas de contexto antes y después de la alerta
+      context-before-minutes: 30
+      context-after-minutes: 15
+      # Un intervalo sin lecturas mayor que esto es un vacío de medición
+      gap-seconds: 90
+
 management:
   endpoints:
     web:

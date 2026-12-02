@@ -1,0 +1,73 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "preguntas",
+    "informacionSuficiente"
+  ],
+  "properties": {
+    "preguntas": {
+      "type": "array",
+      "description": "Preguntas para este turno (puede estar vacío).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "factKey",
+          "texto",
+          "tipoRespuesta",
+          "opciones",
+          "motivo"
+        ],
+        "properties": {
+          "factKey": {
+            "type": "string",
+            "enum": [
+              "termo_abierto",
+              "aperturas",
+              "tapa_cerrada",
+              "exposicion_solar",
+              "cambio_paquetes_frios",
+              "paquetes_acondicionados",
+              "contacto_paquetes",
+              "en_traslado",
+              "ubicacion_termo",
+              "sensor_movido",
+              "sensor_energia",
+              "acciones_tomadas",
+              "otro"
+            ],
+            "description": "Dato que se pregunta (de datosQueSePuedenPreguntar)."
+          },
+          "texto": {
+            "type": "string",
+            "description": "Pregunta breve en español sencillo."
+          },
+          "tipoRespuesta": {
+            "type": "string",
+            "enum": [
+              "SI_NO",
+              "OPCION",
+              "TEXTO"
+            ]
+          },
+          "opciones": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Solo para OPCION: de 2 a 6 opciones breves."
+          },
+          "motivo": {
+            "type": "string",
+            "description": "Por qué este dato es relevante (una frase)."
+          }
+        }
+      }
+    },
+    "informacionSuficiente": {
+      "type": "boolean",
+      "description": "true si ya no hay datos útiles que preguntar."
+    }
+  }
+}

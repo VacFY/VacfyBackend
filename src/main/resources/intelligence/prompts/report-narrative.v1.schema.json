@@ -1,0 +1,44 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "secciones"
+  ],
+  "properties": {
+    "secciones": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "clave",
+          "texto",
+          "referencias"
+        ],
+        "properties": {
+          "clave": {
+            "type": "string",
+            "enum": [
+              "RESUMEN_OPERATIVO",
+              "CONDICIONES_TERMICAS",
+              "INCIDENTES",
+              "ACCIONES",
+              "PENDIENTES"
+            ]
+          },
+          "texto": {
+            "type": "string",
+            "description": "Texto de la sección. Las cifras y fechas van solo como marcadores {{clave}}."
+          },
+          "referencias": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Referencias a registros (alerta:12, incidente:3, lote:5, jornada:2)."
+          }
+        }
+      }
+    }
+  }
+}
