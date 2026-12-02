@@ -7,7 +7,8 @@ Spring Boot 4 (OpenJDK 25), monolito modular hexagonal.
 | `iam` | Registro e inicio de sesión. Token opaco en cookie, sesiones en la tabla `sessions` (Postgres) con expiración |
 | `user` | Perfiles y dispositivos |
 | `iot` | Recibe la telemetría por MQTT y la reenvía en vivo por `/ws/device` |
-| `monitoring` | **Termos, vacunas, lotes y alertas**: termos vinculados a cada enfermera (código + clave), catálogo de vacunas, lotes de cada termo (lectura de códigos GS1), lecturas, motor de alertas de temperatura y vencimiento, dashboard y `/ws/alerts` |
+| `monitoring` | **Termos, vacunas, lotes y alertas**: termos vinculados a cada enfermera (código + clave), catálogo de vacunas, lotes de cada termo (lectura de códigos GS1), lecturas, motor de alertas de temperatura y vencimiento, jornadas de vacunación, dashboard y `/ws/alerts` |
+| `intelligence` | **VacTy Intelligence**: pronóstico térmico y aviso preventivo, investigación de incidentes e informes técnicos. Los cálculos son código; la IA (Claude, opcional) solo explica, pregunta y redacta. Ver [VacTy Intelligence](#vacty-intelligence) |
 
 Base de datos: PostgreSQL en **Supabase**. Broker: Mosquitto u otro broker MQTT.
 
@@ -33,7 +34,9 @@ No se puede registrar un lote cuya vacuna no tenga un rango en común con los de
 | `INVALID_READING` | 3 lecturas seguidas nulas o imposibles | `WARNING` | Llega una lectura válida |
 | `LOT_EXPIRING` | Un lote vence en 30 días o menos | `WARNING`; la misma alerta sube a `CRITICAL` a los 7 días | Se cierra el lote, o vence (y se abre `LOT_EXPIRED`) |
 | `LOT_EXPIRED` | Un lote venció: pasa a `EXPIRED` y deja de contar para el rango | `CRITICAL` | Se cierra el lote como `DISCARDED` |
+| `RISK_FORECAST` | **Aviso preventivo** de VacTy Intelligence: 3 pronósticos seguidos en riesgo `ALTO` sin estar aún fuera de rango | `WARNING` | Se abre `OUT_OF_RANGE`, o 3 pronósticos seguidos en `BAJO` o sin datos |
 
+- `RISK_FORECAST` no la abre el motor de temperatura sino el pronóstico ([Predict](#predict-pronóstico-y-aviso-preventivo)). Es solo un aviso: la alerta `OUT_OF_RANGE` funciona igual con o sin él, y sin IA.
 - Cada episodio genera **una sola alerta** (por lote, en las de vencimiento), con estados `ACTIVE → ACKNOWLEDGED → RESOLVED`. Si una alerta sube a `CRITICAL`, vuelve a `ACTIVE` para que alguien la vea de nuevo.
 - Los vencimientos se revisan al arrancar, todos los días a las 06:00 (hora de `VACTY_TIMEZONE`) y al registrar un lote. Un lote vence al terminar el día de su fecha.
 - Las lecturas se guardan **1 cada 30 s por contenedor**, y **todas** mientras hay una alerta abierta.
@@ -300,7 +303,7 @@ Web y móvil reciben el mismo JSON por los dos canales. Los campos que no aplica
 | `message` | Texto completo para la enfermera, con qué hacer |
 | `severity` | `WARNING` o `CRITICAL`: color, sonido y orden |
 | `status` | `ACTIVE` → `ACKNOWLEDGED` → `RESOLVED`. Puede pasar de `ACTIVE` a `RESOLVED` sin que nadie la vea, y volver de `ACKNOWLEDGED` a `ACTIVE` si sube a `CRITICAL` |
-| `type` | `OUT_OF_RANGE`, `RAPID_CHANGE`, `SENSOR_OFFLINE`, `INVALID_READING`, `LOT_EXPIRING` o `LOT_EXPIRED` (ver [Motor de alertas](#motor-de-alertas)). Si tu código hace un `switch`, deja un caso por defecto |
+| `type` | `OUT_OF_RANGE`, `RAPID_CHANGE`, `SENSOR_OFFLINE`, `INVALID_READING`, `LOT_EXPIRING`, `LOT_EXPIRED` o `RISK_FORECAST` (ver [Motor de alertas](#motor-de-alertas)). Si tu código hace un `switch`, deja un caso por defecto |
 | `affectedLots` | Lotes en riesgo: vacuna, lote y vencimiento |
 | `lotId` | Lote de una alerta de vencimiento: para el botón "Descartar" (`PATCH /api/v1/lots/{lotId}/close`). `null` en las de temperatura |
 | `triggerValue` | Temperatura que abrió la alerta. `null` en `SENSOR_OFFLINE` y en las de vencimiento; a veces en `INVALID_READING` |
@@ -318,6 +321,7 @@ Títulos por tipo:
 | `INVALID_READING` | `Sensor con fallas en termo 001` |
 | `LOT_EXPIRING` | `Lote HB77 (Hepatitis B) vence el 12/10/2026` |
 | `LOT_EXPIRED` | `Lote OLD1 (Neumococo) vencido` |
+| `RISK_FORECAST` | `Riesgo de salida de rango en termo 001` (el `message` dice en cuántos minutos y por qué; `affectedLots` lista los lotes del termo) |
 
 Las alertas guardadas antes de este cambio no tenían `title`: el backend les pone uno genérico según su tipo (p. ej. `Temperatura fuera de rango en termo 001`).
 
@@ -497,6 +501,26 @@ Si la base ya tiene las vacunas de una semilla anterior y nadie las verificó ni
 - `PUT /containers/{contenedor}/profile` responde **400** si el perfil no existe. Si el contenedor ya tenía un perfil, lo reemplaza.
 - No hay endpoints para borrar perfiles ni para consultar qué perfil tiene asignado un contenedor. Para editar, usa `PUT /api/v1/vaccines/{id}`.
 
+### Jornadas — `/api/v1/jornadas` (requiere sesión)
+
+Una jornada de vacunación: un termo, un establecimiento y una responsable, desde que se abre hasta que se cierra. Reporting Intelligence la usa para el informe del día.
+
+| Método | Ruta | Body | Respuesta |
+|---|---|---|---|
+| POST | `/api/v1/jornadas` | `{ "contenedor", "establecimiento" }` | **201** jornada `ABIERTA` · **409** el termo ya tiene una abierta |
+| PATCH | `/api/v1/jornadas/{id}/close` | `{ "doses": [{ "vaccineId", "doses" }], "observaciones" }` | **200** jornada `CERRADA` · **409** ya estaba cerrada |
+| GET | `/api/v1/jornadas/{id}` | — | **200** |
+| GET | `/api/v1/jornadas?contenedor=001` | — | **200** las 100 más recientes (`contenedor` opcional) |
+
+```json
+{ "id": 3, "contenedor": "001", "establecimiento": "Puesto de Salud Huambos", "responsableId": "6f1c…", "status": "CERRADA",
+  "startedAt": "2026-12-02T13:00:00Z", "endedAt": "2026-12-02T21:00:00Z", "observaciones": "Sin novedades.",
+  "doses": [{ "vaccineId": 3, "doses": 24 }], "totalDoses": 24 }
+```
+
+- Las dosis son **totales por vacuna**: no se registran datos de pacientes.
+- La enfermera solo abre jornadas con sus termos. Solo quien la abrió o un supervisor puede cerrarla.
+
 ### Tiempo real (WebSockets)
 
 | URL | Qué envía |
@@ -662,6 +686,135 @@ curl -b cookies.txt $API/api/v1/my/containers
 curl -b cookies.txt -X POST $API/api/v1/containers/001/unlink
 ```
 
+## VacTy Intelligence
+
+Capa de IA del backend (módulo `intelligence`). Tres partes que comparten el mismo **AI Gateway**:
+
+| Parte | Cuándo actúa | Qué calcula el código | Qué hace la IA |
+|---|---|---|---|
+| **Predict** | Antes del incidente | Pronóstico con cada lectura, aviso `RISK_FORECAST` | Explica el pronóstico cuando se pide |
+| **Incidents** | Cuando hay una excursión | Hechos, vacíos de medición, lotes potencialmente expuestos | Propone preguntas (lista cerrada) e hipótesis con evidencias |
+| **Reports** | Al terminar la jornada | Todas las cifras y tablas del informe | Redacta las secciones con marcadores `{{clave}}` |
+
+**Reglas que no cambian:**
+- Las alertas y el registro de temperaturas **no dependen de la IA**. Si la IA está apagada, falla o no responde, todo sigue funcionando con plantillas (`generatedBy: "PLANTILLA"` y `aiMessage` dice por qué).
+- Los cálculos, límites y cruces de lotes son **código**. La IA nunca calcula probabilidades, tiempos ni cifras.
+- **La IA no decide** si una vacuna se usa o se descarta: el prompt lo prohíbe, el backend rechaza los textos que lo hagan (`ClinicalDecisionGuard`) y cada respuesta lleva un aviso fijo (`disclaimer`).
+- Toda salida de la IA es un JSON validado contra un **esquema versionado** antes de guardarse o mostrarse.
+
+### Configuración de la IA
+
+| Variable | Nota |
+|---|---|
+| `AI_PROVIDER` | `anthropic` (Claude) o `none` (sin IA). Por defecto `anthropic` |
+| `AI_API_KEY` | API key de Claude ([console.anthropic.com](https://console.anthropic.com)). **Secreto del servidor**: nunca en el repo, en logs ni en la app móvil. Vacía = sin IA |
+| `AI_MODEL` | Por defecto `claude-opus-5-5` |
+| `AI_TIMEOUT_SECONDS` | Tiempo máximo por llamada; por defecto 40 |
+| `AI_MAX_RETRIES` | Reintentos del proveedor (429/5xx/red); por defecto 1 |
+| `AI_MAX_REQUESTS_PER_USER_HOUR` | Cuota por usuario; por defecto 30 (`0` = sin límite) |
+| `AI_REFUSAL_FALLBACK` | `true`: si el modelo declina una solicitud, el proveedor responde con su modelo de respaldo. Por defecto `true` |
+| `AI_MONTHLY_BUDGET_USD` | **Tope de gasto por mes** (UTC), estimado con los tokens de `ai_interactions`. Al llegar, la IA se apaga hasta el mes siguiente y todo sigue con plantillas (`BUDGET_EXHAUSTED`). `0` = sin tope |
+| `AI_PRICE_INPUT_PER_MTOK` / `AI_PRICE_OUTPUT_PER_MTOK` | Precio del modelo en US$ por millón de tokens, para estimar el gasto. Por defecto 4 y 20 (Claude Opus 5.5). **Cámbielos si cambia `AI_MODEL`** |
+
+- `GET /api/v1/intelligence/status` dice si la IA está activa, con qué modelo, el tope mensual y lo gastado en el mes (nunca la clave).
+- Costo medido con Claude Opus 5.5 (prueba real, dic. 2026): explicación ≈ US$ 0,013 · preguntas ≈ US$ 0,024 · análisis ≈ US$ 0,058 · informe ≈ US$ 0,024. El tope se revisa antes de cada llamada, así que puede pasarse como máximo por una llamada (≤ US$ 0,16): deje margen.
+- Use claves distintas en desarrollo y producción, ponga un límite de gasto en la consola de Anthropic y cambie la clave si se expone.
+- Cada llamada queda en la tabla `ai_interactions`: tarea, versión del prompt, modelo, hechos enviados (solo datos operativos: sin nombres ni DNI), salida validada, tokens, latencia y resultado.
+- Los prompts y esquemas están en `src/main/resources/intelligence/prompts/` (`predict-explain.v1.md` + `.schema.json`, etc.). Para cambiar un prompt, cree la versión siguiente y súbala en `AiTask`.
+
+### Predict: pronóstico y aviso preventivo
+
+Con cada lectura válida del sensor, el backend recalcula el pronóstico con las lecturas de los últimos 15 min (en memoria, con la resolución completa del sensor; la base de datos guarda 1 cada 30 s). Es el mismo algoritmo de la app móvil (`predecir.ts`): regresión lineal, R², aceleración, oscilaciones compatibles con aperturas y minutos hasta el límite si la tendencia se mantiene. Los umbrales están en `vacty.intelligence.predict.*`.
+
+| Método | Ruta | Qué devuelve |
+|---|---|---|
+| GET | `/api/v1/intelligence/predictions/{contenedor}` | Pronóstico actual (sin IA) |
+| POST | `/api/v1/intelligence/predictions/{contenedor}/explanation` | Explicación en lenguaje sencillo (IA o plantilla) |
+
+```json
+{
+  "contenedor": "001", "level": "ALTO", "pattern": "CALENTAMIENTO", "cause": "CALOR", "temperature": 7.1,
+  "rangeMin": 2.0, "rangeMax": 8.0, "slopePerMinute": 0.17, "minutesToLimit": 5.3, "confidence": 0.98, "openings": 0,
+  "factors": ["A 0,9 °C del límite superior.", "Tendencia +0,17 °C/min en 15 min.", "Confianza 98% con 181 lecturas."],
+  "estimable": true, "outOfRange": false, "quality": { "points": 181, "spanSeconds": 900, "maxGapSeconds": 5 },
+  "procedure": { "code": "PRE-CALOR", "version": 1, "status": "BORRADOR", "approved": false, "title": "…", "text": "Proteja el termo del sol…" },
+  "disclaimer": "Pronóstico estadístico, no una garantía…"
+}
+```
+
+- `level`: `BAJO`, `MEDIO` o `ALTO` (riesgo operativo, no una probabilidad).
+- `estimable: false` (`pattern: "SIN_DATOS"`): no hay lecturas suficientes (menos de 6 o menos de 2 min); **el riesgo no puede estimarse**.
+- `procedure`: procedimiento preventivo sugerido. Con `approved: false` está en **BORRADOR**: son los textos que tenía la app y todavía no los aprobó el personal de salud (ver [Protocolos](#protocolos-fuentes-de-la-ia)).
+- Con 3 pronósticos `ALTO` seguidos se abre la alerta **`RISK_FORECAST`** (por `/ws/alerts` y push, con el mismo filtro de acceso que las demás). Se cierra sola cuando se abre `OUT_OF_RANGE` o cuando el riesgo baja.
+- La tabla `forecast_events` guarda cada cambio de nivel, cada aviso y cada excursión real. Sirve para medir anticipación y falsas alarmas con datos reales.
+- La explicación se reutiliza 10 min mientras el pronóstico no cambie (no gasta cuota en cada toque del botón).
+
+### Incidents: investigación de excursiones
+
+Cada `OUT_OF_RANGE` abre un incidente automáticamente. Para otra alerta de temperatura o del sensor, `POST /api/v1/intelligence/incidents { "alertId": 42 }`.
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| GET | `/api/v1/intelligence/incidents?contenedor=001` | Lista (100 más recientes) |
+| POST | `/api/v1/intelligence/incidents` | Abre o devuelve el incidente de una alerta |
+| GET | `/api/v1/intelligence/incidents/{id}` | **Expediente** completo |
+| POST | `/api/v1/intelligence/incidents/{id}/questions/next` | Siguientes preguntas (hasta 3 por turno, 8 en total) |
+| POST | `/api/v1/intelligence/incidents/{id}/answers` | `{ "answers": [{ "questionId", "answer", "clientId", "observedAt" }] }` |
+| POST | `/api/v1/intelligence/incidents/{id}/evidence` | Acción o nota: `{ "kind": "ACCION" \| "NOTA", "description", "clientId", "observedAt" }` |
+| POST | `/api/v1/intelligence/incidents/{id}/analysis` | Hipótesis, contradicciones, faltantes y cronología |
+| POST | `/api/v1/intelligence/incidents/{id}/submit` | Envía a revisión (desde aquí no cambia) |
+| POST | `/api/v1/intelligence/incidents/{id}/review` | **Supervisor**: marca como revisado, con `{ "notes" }` |
+| GET | `/api/v1/intelligence/incidents/question-bank` | Banco fijo de preguntas (formulario básico sin conexión) |
+
+Estados: `ABIERTO → EN_INVESTIGACION → EN_REVISION → REVISADO`.
+
+**El expediente** (`GET /incidents/{id}`) tiene:
+- `facts`: calculados por código con las lecturas guardadas. Incluyen mínima, máxima, promedio, minutos fuera de rango, **vacíos de medición** (intervalos sin lecturas de más de 90 s, que se declaran desconocidos) y la lectura anterior y posterior.
+- `evidence`: todo lo que se sabe, cada dato con un código estable (`E1`, `E2`…). `SENSOR`, `ALERTA` y `LOTE` los genera el sistema (cada lote que estuvo en el termo durante el incidente es **potencialmente expuesto**); `RESPUESTA`, `ACCION` y `NOTA` los aporta el personal.
+- `questions`: cada pregunta es sobre un dato de una **lista cerrada** (`termo_abierto`, `exposicion_solar`, `cambio_paquetes_frios`, `contacto_paquetes`, `sensor_energia`…) y **nunca se repite**. La IA elige cuáles preguntar y cómo; sin IA salen del banco fijo según la causa (calor, frío o sin datos). `answerType`: `SI_NO` (Sí, No, No sé), `OPCION` u `TEXTO`.
+- `analysis`: `hypotheses`, todas con `status: "NO_CONFIRMADA"`, citando evidencias que existen (las que citan evidencias inventadas se eliminan) y con confianza `BAJA` o `MEDIA` (nunca alta). También `contradictions`, `unknowns` (lo que falta saber), `timeline` (la hora la toma de las evidencias, no de la IA) y `sources` (fragmentos de protocolos **aprobados**, con código, versión y sección). Sin IA: cronología y faltantes por plantilla, sin hipótesis.
+- `disclaimer`: el expediente no autoriza utilizar ni descartar vacunas.
+
+**Sin conexión:** la app puede guardar `question-bank` y las respuestas, y enviarlas después. Con el mismo `clientId`, reenviar no duplica nada.
+
+### Reports: informes técnicos
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| POST | `/api/v1/intelligence/reports` | `{ "jornadaId": 3 }` o `{ "contenedor": "001", "from": "…Z", "to": "…Z" }` (hasta 7 días) |
+| GET | `/api/v1/intelligence/reports?contenedor=001` | Lista |
+| GET | `/api/v1/intelligence/reports/{id}?version=2` | Informe (versión actual o la pedida) |
+| GET | `/api/v1/intelligence/reports/{id}/versions` | Versiones y autoría |
+| PUT | `/api/v1/intelligence/reports/{id}` | Corrección: `{ "sections": [{ "key": "RESUMEN_OPERATIVO", "text": "…" }], "note": "…" }` → versión nueva |
+| POST | `/api/v1/intelligence/reports/{id}/approve` | **Supervisor**: aprueba la versión actual |
+| GET | `/api/v1/intelligence/reports/{id}/html` | Vista para imprimir o guardar como PDF desde el navegador |
+
+- **Las cifras las calcula el backend** (`metrics`): lecturas, mínima, máxima, % en rango, minutos fuera, vacíos, alertas, incidentes, lotes, dosis, acciones.
+- La IA escribe las secciones (`RESUMEN_OPERATIVO`, `CONDICIONES_TERMICAS`, `INCIDENTES`, `ACCIONES`, `PENDIENTES`) **sin números**: usa marcadores como `{{temp.max}}` que el backend reemplaza (`renderedText`).
+- Si una sección trae una cifra escrita a mano, un marcador que no existe o una decisión sobre vacunas, se descarta y se usa la plantilla de esa sección. Así el informe **no puede inventar dosis, acciones ni causas**.
+- Los incidentes no revisados aparecen como **pendientes de evaluación**. Las hipótesis no entran al informe.
+- Cada corrección crea una versión nueva firmada por quien corrige (`generatedBy: "USUARIO"`). Si el informe estaba aprobado, vuelve a `BORRADOR`.
+
+### Protocolos (fuentes de la IA)
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| GET | `/api/v1/intelligence/protocols` | Catálogo (todas las versiones) |
+| GET | `/api/v1/intelligence/protocols/{id}` | Una versión con su texto |
+| POST | `/api/v1/intelligence/protocols` | **Supervisor**: carga una versión nueva en BORRADOR: `{ "code", "kind": "PROTOCOLO" \| "PROCEDIMIENTO", "title", "source", "content" }` |
+| POST | `/api/v1/intelligence/protocols/{id}/approve` | **Supervisor**: aprueba (la aprobada anterior del mismo código pasa a `REEMPLAZADO`) |
+
+- `content` es markdown o texto plano. Los títulos `#` dividen las secciones que se citan.
+- La búsqueda usa el texto completo de Postgres en español y **solo sobre versiones aprobadas**.
+- Al arrancar se crean los procedimientos `PRE-CALOR`, `PRE-FRIO`, `PRE-APERTURAS`, `PRE-NORMAL` y `PRE-SIN-DATOS` (versión 1, BORRADOR) con los textos de la app móvil. **Pendiente:** que el personal de salud los revise, cargue los protocolos oficiales y los apruebe.
+
+### Probar en Swagger
+
+1. Inicia sesión y abre `GET /api/v1/intelligence/status`: debe decir `aiEnabled: true` y el modelo. Con `false`, todo funciona con plantillas.
+2. Con el sensor enviando datos (o `mosquitto_pub`, ver [Prueba del motor sin el ESP32](#prueba-del-motor-sin-el-esp32)), `GET /predictions/001` y luego `POST /predictions/001/explanation`.
+3. Publica 3 lecturas fuera de rango: se abre `OUT_OF_RANGE` y su incidente. `GET /incidents?contenedor=001` → `POST /incidents/{id}/questions/next` → `POST /incidents/{id}/answers` → `POST /incidents/{id}/analysis`.
+4. `POST /reports { "contenedor": "001" }` (últimas 24 h) y abre `GET /reports/{id}/html` en el navegador.
+
 ## Notificaciones push (pendiente)
 
 El backend ya decide **cuándo** avisar al celular: cada alerta que se abre o sube a `CRITICAL` pasa por el puerto de salida `NotificationSender` (`monitoring/application/internal/outboundservices`) con `title`, `body` (el `message`), `severity`, `type`, `contenedor` y `alertId`. Las alertas que se marcan como vistas o se cierran solo van por `/ws/alerts`.
@@ -725,11 +878,13 @@ Para ver las alertas: `GET /api/v1/alerts?status=ALL`, o conecta un cliente WebS
 | `VACTY_TIMEZONE` | Zona horaria de la posta, define qué día es "hoy" para los vencimientos; por defecto `America/Lima` |
 | `PAIRING_MQTT_ENABLED` | `true` activa el emparejamiento por QR vía MQTT; por defecto `false` (ver [Emparejamiento por QR](#emparejamiento-por-qr-fase-oled-apagado-por-defecto)) |
 | `PORT` | Lo pone la plataforma; por defecto 8080 |
+| `AI_PROVIDER` / `AI_API_KEY` / `AI_MODEL` | VacTy Intelligence: `anthropic` + API key de Claude + modelo (por defecto `claude-opus-5-5`). Sin clave, todo funciona con plantillas. Ver [Configuración de la IA](#configuración-de-la-ia) |
+| `AI_TIMEOUT_SECONDS` / `AI_MAX_RETRIES` / `AI_MAX_REQUESTS_PER_USER_HOUR` | Por defecto 40 s, 1 reintento y 30 solicitudes por usuario por hora |
 
 **Notas sobre Supabase:**
 - Usa el *Session pooler* (botón **Connect** del dashboard). La conexión directa `db.<ref>.supabase.co` solo funciona por IPv6, y la mayoría de servicios de despliegue no lo soportan.
 - Los proyectos gratuitos se pausan por inactividad. Ábrelo antes de una demo.
-- Las tablas se crean con `ddl-auto=update`: `readings`, `alerts`, `vaccine_profiles` (catálogo de vacunas), `container_profiles`, `vaccine_lots`, `vaccine_products` (GTIN → vacuna), `containers` (termos registrados), `container_assignments` (quién tiene cada termo) y `sessions` (sesiones de login; las vencidas se borran cada hora). En `credentials` se agrega la columna `role`, vacía en las cuentas existentes (cuentan como `ENFERMERA`).
+- Las tablas se crean con `ddl-auto=update`: `readings`, `alerts`, `vaccine_profiles` (catálogo de vacunas), `container_profiles`, `vaccine_lots`, `vaccine_products` (GTIN → vacuna), `containers` (termos registrados), `container_assignments` (quién tiene cada termo) `sessions` (sesiones de login; las vencidas se borran cada hora), `jornadas` y `jornada_doses`, y las de VacTy Intelligence: `forecast_events`, `incidents`, `incident_evidence`, `incident_questions`, `incident_analyses`, `reports`, `report_versions`, `protocol_documents`, `protocol_chunks` y `ai_interactions`. En `credentials` se agrega la columna `role`, vacía en las cuentas existentes (cuentan como `ENFERMERA`).
 - Al arrancar, `SchemaPatches` aplica tres ajustes que JPA no puede declarar: el índice único de lotes activos por termo, el índice único de una sola asignación activa por termo, y quitar el `CHECK` antiguo de `alerts.type`, que impediría guardar las alertas de vencimiento. Todos se pueden repetir sin problema.
 
 ## Desplegar
@@ -748,6 +903,8 @@ La opción más simple es **una sola VM con Docker** que corra el backend y Mosq
 ```bash
 ./mvnw test                               # tests de dominio (no necesitan base de datos)
 RUN_CONTEXT_TEST=true ./mvnw test         # además, el test de contexto (necesita BD y Mosquitto)
+# Prueba REAL contra Claude: una llamada por tarea con datos de ejemplo. Gasta ≈ US$ 0,12 e imprime tokens y costo
+AI_LIVE_TEST=true AI_API_KEY="$(grep '^AI_API_KEY=' .env | cut -d= -f2-)" ./mvnw test -Dtest=IntelligenceLiveSmokeTest
 ```
 
 | Test | Qué cubre |
@@ -762,3 +919,13 @@ RUN_CONTEXT_TEST=true ./mvnw test         # además, el test de contexto (necesi
 | `WebSocketFilteringTest` / `SessionHandshakeInterceptorTest` | `/ws/device` y `/ws/alerts` solo envían a quien puede ver el termo; handshake sin sesión rechazado; ticket aceptado una sola vez |
 | `WebSocketTicketServiceTest` | Tickets de un solo uso, que vencen a los 60 s y no se repiten |
 | `PairingServiceImplTest` / `PairingTopicTest` / `ContainerKeysTest` | Códigos temporales, tópicos MQTT y formato de las claves |
+| `PredictiveEngineTest` | Mismo pronóstico que la app: sin datos ("no puede estimarse"), calentamiento que avisa antes de salir del rango, enfriamiento, fuera de rango, oscilaciones de apertura, evidencia débil nunca es `ALTO` |
+| `ForecastAdvisoryPolicyTest` / `PredictServiceTest` | `RISK_FORECAST` se abre tras 3 pronósticos `ALTO` y **antes** de que la temperatura salga del rango, se cierra con `OUT_OF_RANGE` o al bajar el riesgo; explicación con IA y con plantilla |
+| `IncidentFactsCalculatorTest` | Extremos, minutos fuera de rango, vacíos de medición y lotes potencialmente expuestos |
+| `QuestionPlannerTest` / `IncidentServiceTest` | Preguntas sin repetir y solo de la lista cerrada, banco fijo sin IA, respuestas que no se duplican al reenviar, expediente bloqueado en revisión, solo el supervisor revisa |
+| `AnalysisRulesTest` | Hipótesis solo con evidencias existentes y nunca confirmadas, cronología con la hora de las evidencias, fuentes solo de fragmentos recibidos |
+| `ReportMetricsCalculatorTest` / `NarrativeRulesTest` | Cifras del informe iguales a los registros; la IA no puede escribir números ni marcadores inventados |
+| `ClinicalDecisionGuardTest` | Rechaza textos que deciden usar o descartar vacunas |
+| `PromptCatalogTest` / `ClaudeAiGatewayTest` | Cada tarea tiene prompt y esquema estricto; sin API key no se llama al proveedor; la clave nunca aparece en logs; cuota por usuario; tope de gasto mensual |
+| `ReportServiceTest` | Periodos en el futuro o de más de 7 días se rechazan sin llamar a la IA |
+| `IntelligenceLiveSmokeTest` | Solo con `AI_LIVE_TEST=true`: las 4 tareas contra Claude de verdad |
