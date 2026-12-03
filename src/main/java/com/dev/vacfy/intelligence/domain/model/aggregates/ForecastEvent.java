@@ -26,10 +26,11 @@ public class ForecastEvent {
     @Column(nullable = false, length = 16)
     private Kind kind;
 
-    @Column(length = 8)
+    /** BAJO, MEDIO, ALTO o SIN_DATOS (cuando el riesgo no puede estimarse). */
+    @Column(length = 16)
     private String level;
 
-    @Column(name = "previous_level", length = 8)
+    @Column(name = "previous_level", length = 16)
     private String previousLevel;
 
     @Column(length = 16)

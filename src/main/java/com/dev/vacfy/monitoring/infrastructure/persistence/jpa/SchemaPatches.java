@@ -25,7 +25,16 @@ public class SchemaPatches {
                     + "ON container_assignments (contenedor) WHERE hasta IS NULL",
             // Hibernate creó un CHECK con los tipos de alerta de entonces; ddl-auto=update no lo amplía
             // y las alertas LOT_EXPIRING / LOT_EXPIRED fallarían al guardarse
-            "ALTER TABLE alerts DROP CONSTRAINT IF EXISTS alerts_type_check"
+            "ALTER TABLE alerts DROP CONSTRAINT IF EXISTS alerts_type_check",
+            // forecast_events.level y previous_level se crearon con 8 caracteres y no cabe SIN_DATOS (9):
+            // fallaba el pronóstico al pasar de "sin datos" a estimable. ddl-auto=update no agranda columnas
+            "DO $$ BEGIN "
+                    + "IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+                    + "AND table_name = 'forecast_events' AND column_name IN ('level', 'previous_level') "
+                    + "AND character_maximum_length < 16) THEN "
+                    + "ALTER TABLE forecast_events ALTER COLUMN level TYPE varchar(16), "
+                    + "ALTER COLUMN previous_level TYPE varchar(16); "
+                    + "END IF; END $$"
     };
 
     private final JdbcTemplate jdbcTemplate;
