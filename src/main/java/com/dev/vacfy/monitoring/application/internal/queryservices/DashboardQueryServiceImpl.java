@@ -69,18 +69,33 @@ public class DashboardQueryServiceImpl implements DashboardQueryService {
         containers.addAll(lotsByContainer.keySet());
         containers.addAll(alertsByContainer.keySet());
         containers.addAll(readingRepository.findContenedoresSince(now.minus(RECENT_READINGS)));
-        return summarize(containers, lotsByContainer, alertsByContainer, now);
+        return summarize(containers, lotsByContainer, alertsByContainer, closedLotsByContainer(), now);
     }
 
     @Override
     public List<ContainerSummary> getSummary(Collection<String> containers) {
         if (containers.isEmpty()) return List.of();
-        return summarize(new TreeSet<>(containers), lotsByContainer(), openAlertsByContainer(), Instant.now());
+        return summarize(new TreeSet<>(containers), lotsByContainer(), openAlertsByContainer(), closedLotsByContainer(), Instant.now());
     }
 
     private Map<String, List<VaccineLot>> lotsByContainer() {
         return vaccineLotRepository.findByStatusInOrderByExpiryDateAsc(LotStatus.IN_CONTAINER).stream()
                 .collect(Collectors.groupingBy(VaccineLot::getContenedor));
+    }
+
+    /** Lotes ya usados o descartados, por termo. */
+    private Map<String, ClosedLots> closedLotsByContainer() {
+        return vaccineLotRepository.findByStatusInOrderByExpiryDateAsc(EnumSet.of(LotStatus.USED, LotStatus.DISCARDED)).stream()
+                .collect(Collectors.groupingBy(VaccineLot::getContenedor, Collectors.collectingAndThen(Collectors.toList(), lots -> {
+                    Comparator<VaccineLot> byClosedAt = Comparator.comparing(VaccineLot::getClosedAt);
+                    Instant lastClosedAt = lots.stream().filter(l -> l.getClosedAt() != null).max(byClosedAt)
+                            .map(VaccineLot::getClosedAt).orElse(null);
+                    String discardReason = lots.stream()
+                            .filter(l -> l.getStatus() == LotStatus.DISCARDED && l.getClosedAt() != null && l.getCloseReason() != null)
+                            .max(byClosedAt).map(VaccineLot::getCloseReason).orElse(null);
+                    int used = (int) lots.stream().filter(l -> l.getStatus() == LotStatus.USED).count();
+                    return new ClosedLots(used, lots.size() - used, lastClosedAt, discardReason);
+                })));
     }
 
     private Map<String, List<Alert>> openAlertsByContainer() {
@@ -89,7 +104,8 @@ public class DashboardQueryServiceImpl implements DashboardQueryService {
     }
 
     private List<ContainerSummary> summarize(SortedSet<String> containers, Map<String, List<VaccineLot>> lotsByContainer,
-                                             Map<String, List<Alert>> alertsByContainer, Instant now) {
+                                             Map<String, List<Alert>> alertsByContainer, Map<String, ClosedLots> closedByContainer,
+                                             Instant now) {
         LocalDate today = LocalDate.now(zoneId);
         Map<Long, VaccineProfile> vaccines = vaccineProfileRepository.findAll().stream()
                 .collect(Collectors.toMap(VaccineProfile::getId, Function.identity()));
@@ -120,7 +136,7 @@ public class DashboardQueryServiceImpl implements DashboardQueryService {
                     live.map(LiveTelemetryStore.LiveReading::humedad).orElse(null),
                     live.map(LiveTelemetryStore.LiveReading::receivedAt).orElse(null),
                     containerLimitsService.get(contenedor), active.size(), lots.size() - active.size(),
-                    nextExpiry, openAlerts.size(), highest));
+                    nextExpiry, openAlerts.size(), highest, closedByContainer.get(contenedor)));
         }
         return summaries;
     }

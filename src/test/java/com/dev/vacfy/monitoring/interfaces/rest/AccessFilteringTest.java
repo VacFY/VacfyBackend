@@ -50,7 +50,7 @@ class AccessFilteringTest {
 
     private static ContainerSummary summary(String contenedor) {
         return new ContainerSummary(contenedor, ContainerStatus.OK, 5.0, 50.0, Instant.now(),
-                new TemperatureLimits("PAI", 2, 8, true), 0, 0, null, 0, null);
+                new TemperatureLimits("PAI", 2, 8, true), 0, 0, null, 0, null, null);
     }
 
     @Test

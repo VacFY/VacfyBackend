@@ -23,7 +23,8 @@ public record DashboardSummaryResource(
             @Schema(description = "Lote activo que vence primero (null si no hay lotes)") NextExpiryResource nextExpiry,
             @Schema(description = "Alertas abiertas (ACTIVE o ACKNOWLEDGED)", example = "1") int openAlerts,
             @Schema(description = "Severidad más alta de las alertas abiertas (null si no hay)",
-                    allowableValues = {"WARNING", "CRITICAL"}, example = "WARNING") String highestSeverity) { }
+                    allowableValues = {"WARNING", "CRITICAL"}, example = "WARNING") String highestSeverity,
+            @Schema(description = "Lotes que ya salieron del termo (null si ninguno)") ClosedLotsResource closedLots) { }
 
     @Schema(description = "Rango de temperatura del termo")
     public record RangeResource(
@@ -42,4 +43,12 @@ public record DashboardSummaryResource(
             @Schema(example = "AB1234") String lotNumber,
             @Schema(example = "2026-11-06") String expiryDate,
             @Schema(example = "30") long daysToExpiry) { }
+
+    @Schema(description = "Lotes ya usados o descartados. Sin lotes activos y con alguno cerrado, el termo terminó su recorrido")
+    public record ClosedLotsResource(
+            @Schema(example = "2") int used,
+            @Schema(example = "1") int discarded,
+            @Schema(description = "Cuándo se cerró el último lote", example = "2026-12-02T21:20:00Z") String lastClosedAt,
+            @Schema(description = "Motivo del descarte más reciente (null si no hubo)", example = "Termo roto: tapa rajada")
+            String lastDiscardReason) { }
 }

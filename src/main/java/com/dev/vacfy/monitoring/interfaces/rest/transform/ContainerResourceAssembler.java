@@ -35,7 +35,7 @@ public final class ContainerResourceAssembler {
                 iso(mine.asignadoDesde()), s.status().name(), s.temperatura(), s.humedad(), iso(s.lastReadingAt()),
                 DashboardResourceAssembler.toResource(s.limits()), s.activeLots(), s.expiredLots(),
                 DashboardResourceAssembler.toResource(s.nextExpiry()), s.openAlerts(),
-                s.highestSeverity() == null ? null : s.highestSeverity().name());
+                s.highestSeverity() == null ? null : s.highestSeverity().name(), DashboardResourceAssembler.toResource(s.closedLots()));
     }
 
     public static ContainerOverviewResource toResource(ContainerOverview overview) {
@@ -52,7 +52,7 @@ public final class ContainerResourceAssembler {
                 overview.container() != null && overview.container().isActivo(), assignedTo, s.status().name(),
                 s.temperatura(), s.humedad(), iso(s.lastReadingAt()), DashboardResourceAssembler.toResource(s.limits()),
                 s.activeLots(), s.expiredLots(), DashboardResourceAssembler.toResource(s.nextExpiry()), s.openAlerts(),
-                s.highestSeverity() == null ? null : s.highestSeverity().name());
+                s.highestSeverity() == null ? null : s.highestSeverity().name(), DashboardResourceAssembler.toResource(s.closedLots()));
     }
 
     private static String iso(Instant instant) {

@@ -1,5 +1,6 @@
 package com.dev.vacfy.monitoring.interfaces.rest.resources;
 
+import com.dev.vacfy.monitoring.interfaces.rest.resources.DashboardSummaryResource.ClosedLotsResource;
 import com.dev.vacfy.monitoring.interfaces.rest.resources.DashboardSummaryResource.NextExpiryResource;
 import com.dev.vacfy.monitoring.interfaces.rest.resources.DashboardSummaryResource.RangeResource;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -18,4 +19,5 @@ public record MyContainerResource(
         @Schema(example = "0") int expiredLots,
         NextExpiryResource nextExpiry,
         @Schema(example = "0") int openAlerts,
-        @Schema(allowableValues = {"WARNING", "CRITICAL"}) String highestSeverity) { }
+        @Schema(allowableValues = {"WARNING", "CRITICAL"}) String highestSeverity,
+        @Schema(description = "Lotes que ya salieron del termo (null si ninguno)") ClosedLotsResource closedLots) { }
