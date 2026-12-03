@@ -12,7 +12,11 @@ import java.time.Instant;
  * autoría; un supervisor aprueba una versión concreta. Si se corrige después de aprobado, vuelve a BORRADOR.
  */
 @Entity
-@Table(name = "reports", indexes = @Index(name = "idx_reports_contenedor", columnList = "contenedor"))
+@Table(name = "reports", indexes = {
+        @Index(name = "idx_reports_contenedor", columnList = "contenedor"),
+        @Index(name = "idx_reports_contenedor_created", columnList = "contenedor, created_at"),
+        @Index(name = "idx_reports_created", columnList = "created_at")
+})
 @Getter
 public class Report {
     @Id

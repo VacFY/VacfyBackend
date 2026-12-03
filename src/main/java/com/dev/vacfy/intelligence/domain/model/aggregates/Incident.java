@@ -16,7 +16,9 @@ import java.time.Instant;
 @Entity
 @Table(name = "incidents", indexes = {
         @Index(name = "idx_incidents_contenedor", columnList = "contenedor"),
-        @Index(name = "idx_incidents_started_at", columnList = "started_at")
+        @Index(name = "idx_incidents_started_at", columnList = "started_at"),
+        @Index(name = "idx_incidents_contenedor_created", columnList = "contenedor, created_at"),
+        @Index(name = "idx_incidents_created", columnList = "created_at")
 }, uniqueConstraints = @UniqueConstraint(name = "uk_incidents_alert", columnNames = "alert_id"))
 @Getter
 public class Incident {
